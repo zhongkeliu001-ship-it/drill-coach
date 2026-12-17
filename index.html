@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drill Coach — 练题教练</title>
+<style>
+:root {
+--bg: #0f1115; --card: #1a1d24; --card2: #22262f; --text: #e8eaf0;
+--muted: #9aa3b2; --accent: #6c8cff; --accent2: #37c978; --danger: #e5534b;
+--border: #2e3340; --radius: 12px;
+}
+* { box-sizing: border-box;}
+body { margin: 0; background: var(--bg); color: var(--text);
+font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.6;}
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px;}
+h1 { font-size: 24px; margin: 8px 0 4px;}
+h2 { font-size: 18px; margin: 28px 0 12px;}
+.sub { color: var(--muted); font-size: 14px; margin: 0 0 8px;}
+.card { background: var(--card); border: 1px solid var(--border);
+border-radius: var(--radius); padding: 18px; margin-bottom: 16px;}
+label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px;}
+textarea, input[type="text"], input[type="password"], select {
+width: 100%; background: var(--card2); color: var(--text);
+border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 15px;}
+textarea { min-height: 84px; resize: vertical;}
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center;}
+button { background: var(--accent); color: #fff; border: none; border-radius: 8px;
+padding: 10px 18px; font-size: 15px; cursor: pointer;}
+button:disabled { opacity:.45; cursor: not-allowed;}
+button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent);}
+button.warn { background: transparent; color: var(--muted); border: 1px solid var(--border);}
+button.small { padding: 6px 12px; font-size: 13px;}
+.notice { background: #2a2113; border: 1px solid #6b5316; color: #f0c96a;
+border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 12px 0;}
+.ok { background: #12291d; border: 1px solid #1f6b43; color: #7fe0a8;
+border-radius: 8px; padding: 12px; font-size: 15px; margin: 12px 0;}
+.q { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+padding: 16px; margin-bottom: 14px;}
+.q.stem { font-size: 16px; margin: 0 0 10px;}
+.opt { display: block; background: var(--card2); border: 1px solid var(--border);
+border-radius: 8px; padding: 8px 12px; margin: 6px 0; cursor: pointer; font-size: 15px;}
+.opt input { margin-right: 8px;}
+.hint-box,.sol-box { background: var(--card2); border-left: 3px solid var(--accent);
+padding: 10px 12px; border-radius: 0 8px 8px 0; margin: 10px 0; font-size: 14px;}
+.sol-box { border-left-color: var(--accent2); white-space: pre-wrap;}
+.verdict { font-weight: bold; margin: 8px 0;}
+.verdict.right { color: var(--accent2);}
+.verdict.wrong { color: var(--danger);}
+.flagged { color: var(--danger); font-size: 13px;}
+.hist-item { border-bottom: 1px solid var(--border); padding: 10px 0; font-size: 14px;}
+.hist-item:last-child { border-bottom: none;}
+.tag { display: inline-block; background: var(--card2); border: 1px solid var(--border);
+border-radius: 20px; padding: 2px 10px; font-size: 12px; color: var(--muted); margin-right: 6px;}
+.tag.mastered { color: var(--accent2); border-color: var(--accent2);}
+footer { color: var(--muted); font-size: 13px; margin-top: 32px;}
+.hidden { display: none;}
+</style>
+</head>
+<body>
+<main>
+<h1>Drill Coach — 练题教练</h1>
+<p class="sub">粘贴一道做错的题，生成 3 道同难度同类题：先看提示、做完才看解析，3 道全对 = 已掌握。</p>
+<p class="sub">灵感来源：考研督学 Strive——看到学生只会重读错题、不会练同类题。Strive 本身不是本次提交项目。</p>
+
+<!-- ① 错题输入区 -->
+<section class="card" id="input-section">
+<h2 style="margin-top:0">① 粘贴错题</h2>
+<label for="subject">科目</label>
+<select id="subject">
+<option value="math">数学一</option>
+<option value="cs" selected>408 计算机</option>
+<option value="eng">英语一</option>
+<option value="pol">政治</option>
+</select>
+<label for="wrong">做错的原题（粘贴原文）</label>
+<textarea id="wrong" placeholder="例如：KMP 算法 next 数组怎么求？"></textarea>
+<label for="weak">一句话薄弱点（可选）</label>
+<input type="text" id="weak" placeholder="例如：KMP 的 next 数组总算错">
+<label for="api-key">DeepSeek Key（只存你自己的浏览器本地，不上传；不填则用本地示例题库演示）</label>
+<div class="row">
+<input type="password" id="api-key" placeholder="sk-..." style="flex:1">
+<button type="button" class="ghost small" id="save-key">保存 Key</button>
+<button type="button" class="warn small" id="clear-key">清除 Key</button>
+</div>
+<p class="sub" id="key-status"></p>
+<div class="row" style="margin-top:14px">
+<button type="button" id="generate">生成 3 道题</button>
+<span class="sub" id="gen-status"></span>
+</div>
+<div class="notice hidden" id="sample-notice">未填写 DeepSeek Key，正在使用本地示例题库（已标注“示例”），完整流程可正常演示；配 Key 后可针对你的错题出新题。</div>
+</section>
+
+<!-- ② 练习题区 -->
+<section id="practice-section" class="hidden">
+<h2>② 练习题 <span class="tag" id="source-tag"></span></h2>
+<div id="questions"></div>
+<div id="result" class="hidden"></div>
+</section>
+
+<!-- ③ 今日掌握记录区 -->
+<section class="card">
+<h2 style="margin-top:0">③ 今日掌握记录</h2>
+<div id="history"><p class="sub">今天还没有练习记录。</p></div>
+<div class="row" style="margin-top:12px">
+<button type="button" class="warn small" id="clear-history">清空今日记录</button>
+</div>
+</section>
+
+<footer>
+AI 出的题偶尔会跑题或答案有误，请对照教材核对。解析只存在你自己的浏览器本地，不存在任何服务器；“先做后看解析”靠前端隐藏解析实现，不是服务端保密。
+</footer>
+</main>
+
+<script>
+"use strict";
+/* Drill Coach MVP — 单文件实现。设计见 prompts.md / README.md。
+Key 只存浏览器 localStorage（drill_api_key），不写进代码、不上传。 */
+
+/* ---------- 常量：提示词（与 prompts.md 一致） ---------- */
+var SYSTEM_PROMPT = "你是考研出题老师，熟悉中国研究生入学考试（数学一、408 计算机、英语一、政治）。只返回严格 JSON，不要任何解释。";
+var SUBJECT_NAMES = { math: "数学一", cs: "408计算机", eng: "英语一", pol: "政治"};
+
+function buildUserPrompt(subject, wrong, weak) {
+return "科目：" + subject + "（math=数学一，cs=408计算机，eng=英语一，pol=政治）。\n"
++ "学生做错的原题：" + wrong + "\n"
++ "学生自述薄弱点：" + (weak || "未填写") + "\n\n"
++ "请生成 3 道与原题“同一概念、同一难度、不同场景”的练习题。\n"
++ "要求：\n"
++ "1. 3 道题不能是原题的复制，也不能换到别的概念上；\n"
++ "2. 每道题含：题干 stem、提示 hint（只给思路，不给答案）、完整分步解析 solution、标准答案 answer；\n"
++ "3. 选择题加 options（4 个选项）；填空/简答题不加 options，answer 写标准答案；\n"
++ "4. 难度与考研真题相当，不要出超纲题。\n\n"
++ "只返回严格 JSON：\n"
++ "{\"questions\": [{\"id\": \"q1\", \"stem\": \"...\", \"options\": [\"A....\", \"B....\", \"C....\", \"D....\"], \"hint\": \"...\", \"solution\": \"...\", \"answer\": \"B\"}, {\"id\": \"q2\",...}, {\"id\": \"q3\",...}]}";
+}
+
+/* ---------- 本地示例题库：每科 3 道（已标注“示例”），无 Key 时兜底 ---------- */
+var SAMPLE_BANK = {
+cs: [
+{ id: "q1", stem: "模式串 \"ababaa\" 的 next 数组是？（约定 next[0] = -1）",
+options: ["A. [-1, 0, 0, 1, 2, 3]", "B. [-1, 0, 1, 2, 3, 4]", "C. [0, 0, 1, 2, 3, 4]", "D. [-1, 0, 0, 1, 2, 2]"],
+hint: "next[j] 是 pattern[0..j-1] 的最长相等真前后缀长度；next[0] 固定为 -1。",
+solution: "逐位计算：j=1，前缀 \"a\" → 0；j=2，前缀 \"ab\" → 0；j=3，前缀 \"aba\"（\"a\" 相等）→ 1；j=4，前缀 \"abab\"（\"ab\" 相等）→ 2；j=5，前缀 \"ababa\"（\"aba\" 相等）→ 3。故 next = [-1, 0, 0, 1, 2, 3]。",
+answer: "A"},
+{ id: "q2", stem: "模式串 \"aabaaa\" 的 next 数组是？（约定 next[0] = -1）",
+options: ["A. [-1, 0, 1, 0, 1, 2]", "B. [-1, 0, 1, 2, 1, 2]", "C. [-1, 1, 2, 0, 1, 2]", "D. [0, 1, 2, 0, 1, 2]"],
+hint: "逐位算：j=2 时前缀是 \"aa\"，最长相等真前后缀是 \"a\"，长度 1。",
+solution: "逐位计算：j=1，前缀 \"a\" → 0；j=2，前缀 \"aa\" → 1；j=3，前缀 \"aab\" → 0；j=4，前缀 \"aaba\"（\"a\" 相等）→ 1；j=5，前缀 \"aabaa\"（\"aa\" 相等）→ 2。故 next = [-1, 0, 1, 0, 1, 2]。",
+answer: "A"},
+{ id: "q3", stem: "模式串 \"abcab\" 的 next[4] 是多少？（约定 next[0] = -1，填数字）",
+hint: "next[4] 只看前 4 个字符 \"abca\" 的最长相等真前后缀。",
+solution: "\"abca\" 的真前缀 \"a\" 与真后缀 \"a\" 相等，长度 1；\"ab\" ≠ \"ca\"，\"abc\" ≠ \"bca\"。故 next[4] = 1。",
+answer: "1"}
+],
+math: [
+{ id: "q1", stem: "极限 lim(x→0) sin(3x) / x 的值是？",
+options: ["A. 0", "B. 1", "C. 3", "D. 1/3"],
+hint: "x→0 时 sin u 与 u 等价无穷小。",
+solution: "sin(3x) ~ 3x（x→0），故 sin(3x)/x ~ 3x/x = 3，极限为 3。",
+answer: "C"},
+{ id: "q2", stem: "极限 lim(x→0) (e^(2x) - 1) / x 的值是？",
+options: ["A. 0", "B. 1", "C. 2", "D. e"],
+hint: "x→0 时 e^u - 1 与 u 等价无穷小。",
+solution: "e^(2x) - 1 ~ 2x（x→0），故 (e^(2x)-1)/x ~ 2x/x = 2，极限为 2。",
+answer: "C"},
+{ id: "q3", stem: "极限 lim(x→0) ln(1+x) / x 的值是？（填数字）",
+hint: "x→0 时 ln(1+x) 与 x 等价无穷小。",
+solution: "ln(1+x) ~ x（x→0），故 ln(1+x)/x ~ x/x = 1，极限为 1。",
+answer: "1"}
+],
+eng: [
+{ id: "q1", stem: "The word \"meticulous\" is closest in meaning to ____.",
+options: ["A. careless", "B. careful and precise", "C. quick", "D. careless and slow"],
+hint: "想想 meticulous 描述的是做事一丝不苟的人。",
+solution: "meticulous 意为“一丝不苟的、细致的”，与 careful and precise 最接近。",
+answer: "B"},
+{ id: "q2", stem: "Neither the teacher nor the students ____ present yesterday.",
+options: ["A. was", "B. were", "C. is", "D. has been"],
+hint: "neither...nor... 结构中谓语动词遵循就近原则。",
+solution: "就近原则：谓语与离它最近的主语 students 一致，用复数 were；时态是昨天，用过去时。",
+answer: "B"},
+{ id: "q3", stem: "\"diligent\" 的中文意思是什么？（填空，答完后自评对错）",
+hint: "diligent 描述的是学习、工作上不偷懒的人。",
+solution: "diligent 意为“勤奋的、勤勉的”。",
+answer: "勤奋的"}
+],
+pol: [
+{ id: "q1", stem: "哲学的基本问题是？",
+options: ["A. 思维和存在的关系问题", "B. 物质和意识的关系问题", "C. 实践和认识的关系问题", "D. 存在和虚无的关系问题"],
+hint: "哲学基本问题有两个方面：谁是第一性、思维能否正确反映存在。",
+solution: "哲学的基本问题是思维和存在的关系问题，包括思维与存在谁是第一性、思维能否正确反映存在两个方面。",
+answer: "A"},
+{ id: "q2", stem: "马克思主义认识论认为，检验真理的唯一标准是？",
+options: ["A. 实践", "B. 理论", "C. 逻辑", "D. 权威"],
+hint: "想想《实践论》的核心观点。",
+solution: "实践是检验真理的唯一标准，这是马克思主义认识论的基本观点。",
+answer: "A"},
+{ id: "q3", stem: "社会存在决定____。（填空，答完后自评对错）",
+hint: "历史唯物主义的基本原理：存在决定意识。",
+solution: "社会存在决定社会意识，社会意识对社会存在具有反作用。",
+answer: "社会意识"}
+]
+};
+
+/* ---------- localStorage：drill_ 前缀 ---------- */
+var LS_HISTORY = "drill_history";
+var LS_KEY = "drill_api_key";
+var LS_MODEL = "drill_api_model";
+
+function todayStr() {
+var d = new Date();
+return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function loadHistory() {
+try { return JSON.parse(localStorage.getItem(LS_HISTORY) || "{}");} catch (e) { return {};}
+}
+function saveHistory(h) { localStorage.setItem(LS_HISTORY, JSON.stringify(h));}
+function getApiKey() { return (localStorage.getItem(LS_KEY) || "").trim();}
+
+/* ---------- DeepSeek 调用（一次调用出题+提示+解析；JSON 解析失败自动重试 1 次） ---------- */
+function callDeepSeek(subject, wrong, weak, apiKey) {
+var body = {
+model: localStorage.getItem(LS_MODEL) || "deepseek-chat",
+messages: [
+{ role: "system", content: SYSTEM_PROMPT},
+{ role: "user", content: buildUserPrompt(subject, wrong, weak)}
+],
+temperature: 0.7,
+max_tokens: 2000,
+response_format: { type: "json_object"}
+};
+return fetch("https://api.deepseek.com/chat/completions", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey},
+body: JSON.stringify(body)
+}).then(function (r) {
+if (!r.ok) throw new Error("DeepSeek 请求失败，HTTP " + r.status);
+return r.json();
+}).then(function (data) {
+var text = data.choices && data.choices[0] && data.choices[0].message
+? data.choices[0].message.content: "";
+return JSON.parse(text).questions;
+});
+}
+function generateWithDeepSeek(subject, wrong, weak, apiKey, retried) {
+return callDeepSeek(subject, wrong, weak, apiKey).catch(function (err) {
+if (!retried) return generateWithDeepSeek(subject, wrong, weak, apiKey, true);
+throw err;
+});
+}
+
+/* ---------- 当前会话状态 ---------- */
+var session = null; // {id, subject, wrongInput, weakSpot, questions, answers, source, createdAt}
+
+function newSessionId() {
+var d = new Date();
+return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, "0")
++ String(d.getDate()).padStart(2, "0") + "-"
++ String(Math.floor(Math.random() * 900) + 100);
+}
+
+function startGeneration() {
+var subject = document.getElementById("subject").value;
+var wrong = document.getElementById("wrong").value.trim();
+var weak = document.getElementById("weak").value.trim();
+var status = document.getElementById("gen-status");
+var notice = document.getElementById("sample-notice");
+if (!wrong) { status.textContent = "请先粘贴做错的原题。"; return;}
+notice.classList.add("hidden");
+var btn = document.getElementById("generate");
+btn.disabled = true;
+status.textContent = "出题中…";
+
+function begin(questions, source) {
+session = {
+id: newSessionId(), subject: subject, wrongInput: wrong, weakSpot: weak,
+questions: questions, answers: {}, source: source, createdAt: new Date().toISOString()
+};
+status.textContent = "";
+btn.disabled = false;
+renderPractice();
+}
+
+var apiKey = getApiKey();
+if (!apiKey) {
+notice.classList.remove("hidden");
+begin(SAMPLE_BANK[subject].map(function (q) { return JSON.parse(JSON.stringify(q));}), "sample");
+return;
+}
+generateWithDeepSeek(SUBJECT_NAMES[subject], wrong, weak, apiKey, false).then(function (qs) {
+if (!qs || qs.length!== 3) throw new Error("返回题目数量不是 3 道");
+begin(qs, "deepseek");
+}).catch(function (err) {
+btn.disabled = false;
+status.textContent = "出题失败，请检查 Key 或点重新生成（" + err.message + "）";
+});
+}
+
+/* ---------- 答题渲染 ---------- */
+function esc(s) {
+return String(s == null? "": s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+.replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function isMCQ(q) { return Array.isArray(q.options) && q.options.length > 0;}
+function optionLetter(opt) { return String(opt).trim().charAt(0).toUpperCase();}
+
+function renderPractice() {
+document.getElementById("practice-section").classList.remove("hidden");
+document.getElementById("source-tag").textContent =
+session.source === "deepseek"? "DeepSeek 出题": "示例题库（未配 Key）";
+document.getElementById("result").classList.add("hidden");
+document.getElementById("result").innerHTML = "";
+var wrap = document.getElementById("questions");
+wrap.innerHTML = "";
+session.questions.forEach(function (q, idx) {
+var div = document.createElement("div");
+div.className = "q";
+div.id = "q-" + q.id;
+var html = "<p class=\"stem\">" + (idx + 1) + ". " + esc(q.stem) + "</p>";
+if (isMCQ(q)) {
+q.options.forEach(function (opt) {
+var letter = optionLetter(opt);
+html += "<label class=\"opt\"><input type=\"radio\" name=\"ans-" + q.id
++ "\" value=\"" + letter + "\"> " + esc(opt) + "</label>";
+});
+} else {
+html += "<input type=\"text\" id=\"fill-" + q.id + "\" placeholder=\"输入你的答案\">";
+}
+html += "<div class=\"row\" style=\"margin-top:10px\">"
++ "<button type=\"button\" class=\"ghost small\" data-hint=\"" + q.id + "\">看提示</button>"
++ "<button type=\"button\" class=\"small\" data-submit=\"" + q.id + "\">提交答案</button>"
++ "<button type=\"button\" class=\"ghost small hidden\" data-solution=\"" + q.id + "\">看解析</button>"
++ "<button type=\"button\" class=\"warn small\" data-flag=\"" + q.id + "\">🚩 报告这道题有问题</button>"
++ "</div>"
++ "<div class=\"hint-box hidden\" id=\"hint-" + q.id + "\">提示：" + esc(q.hint || "无提示") + "</div>"
++ "<div class=\"verdict hidden\" id=\"verdict-" + q.id + "\"></div>"
++ "<div class=\"sol-box hidden\" id=\"sol-" + q.id + "\">解析：" + esc(q.solution || "无解析")
++ "<br>标准答案：" + esc(q.answer) + "</div>"
++ "<div class=\"flagged hidden\" id=\"flag-" + q.id + "\">已在本地标记这道题有问题（仅保存在本机，不上传）。</div>";
+div.innerHTML = html;
+wrap.appendChild(div);
+});
+wrap.querySelectorAll("[data-hint]").forEach(function (b) {
+b.addEventListener("click", function () {
+document.getElementById("hint-" + b.getAttribute("data-hint")).classList.remove("hidden");
+});
+});
+wrap.querySelectorAll("[data-submit]").forEach(function (b) {
+b.addEventListener("click", function () { submitAnswer(b.getAttribute("data-submit"));});
+});
+wrap.querySelectorAll("[data-solution]").forEach(function (b) {
+b.addEventListener("click", function () {
+document.getElementById("sol-" + b.getAttribute("data-solution")).classList.remove("hidden");
+});
+});
+wrap.querySelectorAll("[data-flag]").forEach(function (b) {
+b.addEventListener("click", function () {
+document.getElementById("flag-" + b.getAttribute("data-flag")).classList.remove("hidden");
+});
+});
+document.getElementById("practice-section").scrollIntoView({ behavior: "smooth"});
+}
+
+function submitAnswer(qid) {
+var q = session.questions.find(function (x) { return x.id === qid;});
+if (!q || session.answers[qid]) return; // 每题只判一次
+var verdict = document.getElementById("verdict-" + qid);
+if (isMCQ(q)) {
+var checked = document.querySelector("input[name=\"ans-" + qid + "\"]:checked");
+if (!checked) { verdict.textContent = "请先选一个选项。"; verdict.classList.remove("hidden"); return;}
+var userAnswer = checked.value;
+var correct = userAnswer === String(q.answer).trim().charAt(0).toUpperCase();
+session.answers[qid] = { userAnswer: userAnswer, correct: correct, selfMarked: false};
+verdict.textContent = correct? "✓ 答对了": "✗ 答错了（你的答案：" + userAnswer + "，标准答案：" + String(q.answer).trim().charAt(0).toUpperCase() + "）";
+verdict.className = "verdict " + (correct? "right": "wrong");
+} else {
+var input = document.getElementById("fill-" + qid);
+var userAnswer = (input.value || "").trim();
+if (!userAnswer) { verdict.textContent = "请先输入你的答案。"; verdict.classList.remove("hidden"); return;}
+// 填空/简答：用户自评
+verdict.innerHTML = "你的答案：" + esc(userAnswer) + "（标准答案：" + esc(q.answer) + "）<br>"
++ "<button type=\"button\" class=\"small\" id=\"self-right-" + qid + "\">我做对了</button> "
++ "<button type=\"button\" class=\"warn small\" id=\"self-wrong-" + qid + "\">我做错了</button>";
+verdict.classList.remove("hidden");
+document.getElementById("self-right-" + qid).addEventListener("click", function () {
+finishSelfMark(qid, userAnswer, true);
+});
+document.getElementById("self-wrong-" + qid).addEventListener("click", function () {
+finishSelfMark(qid, userAnswer, false);
+});
+return;
+}
+afterAnswer(qid);
+}
+function finishSelfMark(qid, userAnswer, correct) {
+session.answers[qid] = { userAnswer: userAnswer, correct: correct, selfMarked: true};
+var verdict = document.getElementById("verdict-" + qid);
+verdict.textContent = correct? "✓ 你标记为做对了": "✗ 你标记为做错了";
+verdict.className = "verdict " + (correct? "right": "wrong");
+afterAnswer(qid);
+}
+function afterAnswer(qid) {
+// 答完才能看解析
+var btn = document.querySelector("[data-solution=\"" + qid + "\"]");
+if (btn) btn.classList.remove("hidden");
+// 锁定本题输入
+document.querySelectorAll("#q-" + qid + " input").forEach(function (el) { el.disabled = true;});
+var sub = document.querySelector("[data-submit=\"" + qid + "\"]");
+if (sub) sub.disabled = true;
+checkFinished();
+}
+function checkFinished() {
+if (Object.keys(session.answers).length!== session.questions.length) return;
+var correctCount = session.questions.filter(function (q) { return session.answers[q.id].correct;}).length;
+var mastered = correctCount === session.questions.length;
+var result = document.getElementById("result");
+result.classList.remove("hidden");
+result.innerHTML = mastered
+? "<div class=\"ok\">✓ 已掌握！3 道全对，" + esc(session.weakSpot || "这个薄弱点") + " 拿下了。</div>"
+: "<div class=\"notice\">答对 " + correctCount + " / 3 道，还没掌握。再练 3 道同类题巩固一下。</div>"
++ "<button type=\"button\" id=\"retry\">再练 3 道</button>";
+var retry = document.getElementById("retry");
+if (retry) retry.addEventListener("click", practiceMore);
+// 保存到今日历史
+var h = loadHistory();
+var today = todayStr();
+if (!h[today]) h[today] = [];
+h[today] = h[today].filter(function (e) { return e.id!== session.id;});
+h[today].push({
+id: session.id, subject: session.subject, wrongInput: session.wrongInput,
+weakSpot: session.weakSpot, questions: session.questions, answers: session.answers,
+mastered: mastered, source: session.source, createdAt: session.createdAt
+});
+saveHistory(h);
+renderHistory();
+}
+function practiceMore() {
+var apiKey = getApiKey();
+var btn = document.getElementById("generate");
+if (session.source === "deepseek" && apiKey) {
+btn.disabled = true;
+generateWithDeepSeek(SUBJECT_NAMES[session.subject], session.wrongInput, session.weakSpot, apiKey, false)
+.then(function (qs) {
+btn.disabled = false;
+session = {
+id: newSessionId(), subject: session.subject, wrongInput: session.wrongInput,
+weakSpot: session.weakSpot, questions: qs, answers: {}, source: "deepseek",
+createdAt: new Date().toISOString()
+};
+renderPractice();
+})
+.catch(function (err) {
+btn.disabled = false;
+document.getElementById("gen-status").textContent = "再练出题失败：" + err.message + "，可点上方“生成 3 道题”重试。";
+});
+} else {
+// 示例题库只有 3 道：打乱顺序再练一轮，并明确告知
+var qs = SAMPLE_BANK[session.subject].map(function (q) { return JSON.parse(JSON.stringify(q));});
+for (var i = qs.length - 1; i > 0; i--) {
+var j = Math.floor(Math.random() * (i + 1));
+var t = qs[i]; qs[i] = qs[j]; qs[j] = t;
+}
+document.getElementById("sample-notice").classList.remove("hidden");
+document.getElementById("sample-notice").textContent =
+"示例题库每科只有 3 道，再练一轮是同一批题（顺序已打乱）；配上 DeepSeek Key 后可针对你的错题出新题。";
+session = {
+id: newSessionId(), subject: session.subject, wrongInput: session.wrongInput,
+weakSpot: session.weakSpot, questions: qs, answers: {}, source: "sample",
+createdAt: new Date().toISOString()
+};
+renderPractice();
+}
+}
+
+/* ---------- 今日历史渲染 ---------- */
+function renderHistory() {
+var h = loadHistory();
+var today = todayStr();
+var list = h[today] || [];
+var wrap = document.getElementById("history");
+if (list.length === 0) { wrap.innerHTML = "<p class=\"sub\">今天还没有练习记录。</p>"; return;}
+var masteredCount = list.filter(function (e) { return e.mastered;}).length;
+var html = "<p class=\"sub\">今天 " + today + "：共练 " + list.length + " 组，已掌握 " + masteredCount + " 组。</p>";
+list.slice().reverse().forEach(function (e) {
+var correct = e.questions.filter(function (q) { return e.answers[q.id] && e.answers[q.id].correct;}).length;
+html += "<div class=\"hist-item\"><span class=\"tag\">" + esc(SUBJECT_NAMES[e.subject] || e.subject) + "</span>"
++ (e.mastered? "<span class=\"tag mastered\">已掌握</span>": "<span class=\"tag\">未掌握</span>")
++ "<span class=\"tag\">" + (e.source === "deepseek"? "DeepSeek": "示例题库") + "</span>"
++ "<br>" + esc(e.wrongInput) + (e.weakSpot? "（" + esc(e.weakSpot) + "）": "")
++ "<br><span style=\"color:var(--muted)\">答对 " + correct + " / " + e.questions.length + " 道 · "
++ esc(new Date(e.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit"})) + "</span></div>";
+});
+wrap.innerHTML = html;
+}
+
+/* ---------- 初始化（仅浏览器环境） ---------- */
+function init() {
+var saved = getApiKey();
+var keyInput = document.getElementById("api-key");
+var keyStatus = document.getElementById("key-status");
+if (saved) { keyInput.value = saved; keyStatus.textContent = "已保存 Key（仅存在本机浏览器）。";}
+document.getElementById("save-key").addEventListener("click", function () {
+var v = keyInput.value.trim();
+if (!v) { keyStatus.textContent = "请先输入 Key。"; return;}
+localStorage.setItem(LS_KEY, v);
+keyStatus.textContent = "Key 已保存到本机浏览器（不上传）。";
+});
+document.getElementById("clear-key").addEventListener("click", function () {
+localStorage.removeItem(LS_KEY);
+keyInput.value = "";
+keyStatus.textContent = "Key 已清除。";
+});
+document.getElementById("generate").addEventListener("click", startGeneration);
+document.getElementById("clear-history").addEventListener("click", function () {
+var h = loadHistory();
+delete h[todayStr()];
+saveHistory(h);
+renderHistory();
+});
+renderHistory();
+}
+if (typeof document!== "undefined") init();
+</script>
+</body>
+</html>
